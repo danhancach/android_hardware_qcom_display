@@ -40,23 +40,15 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
         <version>3</version>
         <fqname>IComposer/default</fqname>
     </hal>
-    <hal format="hidl">
-        <name>vendor.display.color</name>
-        <transport>hwbinder</transport>
-        <version>1.7</version>
-        <interface>
-            <name>IDisplayColor</name>
-            <instance>default</instance>
-        </interface>
+    <hal format="aidl">
+        <name>vendor.qti.hardware.display.color</name>
+        <version>1</version>
+        <fqname>IDisplayColor/default</fqname>
     </hal>
-    <hal format="hidl">
-        <name>vendor.display.postproc</name>
-        <transport>hwbinder</transport>
-        <version>1.0</version>
-        <interface>
-            <name>IDisplayPostproc</name>
-            <instance>default</instance>
-        </interface>
+    <hal format="aidl">
+        <name>vendor.qti.hardware.display.postproc</name>
+        <version>1</version>
+        <fqname>IDisplayPostproc/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.qti.hardware.display.config</name>
