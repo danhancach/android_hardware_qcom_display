@@ -984,7 +984,7 @@ DisplayError DisplayBuiltIn::PostCommit(HWLayersInfo *hw_layers_info) {
     dpps_pu_nofiy_pending_ = false;
     dpps_pu_lock_.Broadcast();
   }
-  dpps_info_.Init(this, hw_panel_info_.panel_name, this);
+  dpps_info_.Init(this, hw_panel_info_.panel_name);
 
   if (demuratn_)
     EnableDemuraTn(true);
@@ -1770,7 +1770,7 @@ std::string DisplayBuiltIn::Dump() {
     return os.str();
   }
 
-  std::shared_ptr<LayerBuffer> out_buffer = disp_layer_stack_.info.output_buffer;
+  LayerBuffer *out_buffer = disp_layer_stack_.info.output_buffer;
   if (out_buffer) {
     os << "\n Output buffer res: " << out_buffer->width << "x" << out_buffer->height
        << " format: " << GetFormatString(out_buffer->format);
@@ -1921,13 +1921,12 @@ std::string DisplayBuiltIn::Dump() {
 DppsInterface* DppsInfo::dpps_intf_ = NULL;
 std::vector<int32_t> DppsInfo::display_id_ = {};
 
-void DppsInfo::Init(DppsPropIntf *intf, const std::string &panel_name,
-                    DisplayInterface *display_intf) {
+void DppsInfo::Init(DppsPropIntf *intf, const std::string &panel_name) {
   std::lock_guard<std::mutex> guard(lock_);
   int error = 0;
 
-  if (!intf || !display_intf) {
-    DLOGE("Invalid intf %pK display_intf %pK", intf, display_intf);
+  if (!intf) {
+    DLOGE("Invalid intf is null");
     return;
   }
 
@@ -1962,7 +1961,7 @@ void DppsInfo::Init(DppsPropIntf *intf, const std::string &panel_name,
       goto exit;
     }
   }
-  error = dpps_intf_->Init(intf, panel_name, display_intf);
+  error = dpps_intf_->Init(intf, panel_name);
   if (error) {
     DLOGE("DPPS Interface init failure with err %d", error);
     goto exit;

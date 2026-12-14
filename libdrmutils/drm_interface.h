@@ -557,6 +557,18 @@ enum struct DRMOps {
    */
   CONNECTOR_SET_FINGERPRINT_MASK,
 #endif
+  /*
+   * Op: Dat Expected Present Time tren connector
+   * Arg: uint32_t - Connector ID
+   *      uint64_t - Expected Present Time
+   */
+  CONNECTOR_SET_EPT,
+  /*
+   * Op: Dat do sang qua DRM property tren connector
+   * Arg: uint32_t - Connector ID
+   *      uint32_t - Brightness Level
+   */
+  CONNECTOR_SET_BRIGHTNESS,
 };
 
 enum struct DRMRotation {
@@ -663,6 +675,7 @@ enum struct InlineRotationVersion {
 enum struct DDRVersion {
   kDDRVersion4,
   kDDRVersion5,
+  kDDRVersion5x,
 };
 
 /* Type for panel feature resource reservation info */
@@ -1014,6 +1027,7 @@ enum DRMPanelFeatureID {
   kDRMPanelFeatureDemuraInit,
   kDRMPanelFeatureRCInit,
   kDRMPanelFeatureDemuraResources,
+  kDRMPanelFeatureDemuraCfg0Param2,
   kDRMPanelFeatureMax,
 };
 

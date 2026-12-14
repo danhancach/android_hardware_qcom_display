@@ -323,16 +323,6 @@ DisplayError CoreImpl::CreateDisplay(int32_t display_id, DisplayEventHandler *ev
   return kErrorNone;
 }
 
-DisplayError CoreImpl::CreateNullDisplay(DisplayInterface **intf) {
-  SCOPE_LOCK(locker_);
-
-  if (!intf) {
-    return kErrorParameters;
-  }
-
-  return CreateNullDisplayLocked(intf);
-}
-
 DisplayError CoreImpl::CreateNullDisplayLocked(DisplayInterface **intf) {
   DisplayNull *display_null = new DisplayNull();
 
@@ -370,16 +360,10 @@ DisplayError CoreImpl::DestroyDisplay(DisplayInterface *intf) {
   return kErrorNone;
 }
 
-DisplayError CoreImpl::DestroyNullDisplay(DisplayInterface *intf) {
-  SCOPE_LOCK(locker_);
-
-  if (!intf) {
-    return kErrorParameters;
-  }
-
-  delete static_cast<DisplayNull *>(intf);
-
-  return kErrorNone;
+DisplayError CoreImpl::RequestVirtualDisplayId(int32_t *vdisp_id) {
+  // Tra ve chua ho tro do khong them slot vao ResourceInterface vtable
+  (void)vdisp_id;
+  return kErrorNotSupported;
 }
 
 DisplayError CoreImpl::HandleNullDisplay() {

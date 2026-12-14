@@ -214,6 +214,7 @@ enum struct DRMProperty {
   DEMURA_INIT_CFG_V1,
   DEMURA_PANEL_ID,
   DEMURA_BOOT_PLANE_V1,
+  DEMURA_CFG0_PARAM2,
   DYN_BIT_CLK,
   SDE_PP_CWB_DITHER_V2,
   NOISE_LAYER_V1,
@@ -234,6 +235,8 @@ enum struct DRMProperty {
 #ifdef CONNECTOR_PROP_UDFPS
   FINGERPRINT_MASK,
 #endif
+  EPT,
+  BRIGHTNESS,
 
   // Insert above
   MAX

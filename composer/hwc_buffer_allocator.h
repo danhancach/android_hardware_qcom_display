@@ -27,9 +27,17 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  * Changes from Qualcomm Innovation Center are provided under the following license:
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
+
+/*
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 #ifndef __HWC_BUFFER_ALLOCATOR_H__
 #define __HWC_BUFFER_ALLOCATOR_H__
 
@@ -37,19 +45,19 @@
 #include <sys/mman.h>
 #include <QtiGrallocMetadata.h>
 
-#include <android/hardware/graphics/common/1.2/types.h>
-#include <android/hardware/graphics/allocator/4.0/IAllocator.h>
-#include <android/hardware/graphics/mapper/4.0/IMapper.h>
-#include <vendor/qti/hardware/display/mapper/4.0/IQtiMapper.h>
-#include <vendor/qti/hardware/display/mapperextensions/1.3/IQtiMapperExtensions.h>
+#include <aidl/android/hardware/graphics/allocator/AllocationError.h>
+#include <aidl/android/hardware/graphics/allocator/AllocationResult.h>
+#include <aidl/android/hardware/graphics/allocator/IAllocator.h>
+#include <android/binder_manager.h>
+#include <aidlcommonsupport/NativeHandle.h>
 #include <QtiGrallocPriv.h>
 
-using android::hardware::graphics::allocator::V4_0::IAllocator;
-using android::hardware::graphics::mapper::V4_0::IMapper;
-using android::hardware::graphics::common::V1_1::BufferUsage;
-using vendor::qti::hardware::display::mapperextensions::V1_3::IQtiMapperExtensions;
-using IQtiMapperExtensions_v1_3 =
-    vendor::qti::hardware::display::mapperextensions::V1_3::IQtiMapperExtensions;
+#include "QtiMapper5.h"
+#include <android/hardware/graphics/mapper/IMapper.h>
+#include <android/hardware/graphics/mapper/utils/IMapperMetadataTypes.h>
+
+using aidl::android::hardware::graphics::allocator::AllocationResult;
+using aidl::android::hardware::graphics::allocator::IAllocator;
 
 namespace sdm {
 
@@ -68,9 +76,9 @@ class HWCBufferAllocator : public BufferAllocator {
   int GetAlignedWidthAndHeight(int width, int height, int format, uint32_t alloc_type,
                                int *aligned_width, int *aligned_height);
   int GetAllocatedBufferInfo(const BufferConfig &buffer_config,
-                                      AllocatedBufferInfo *allocated_buffer_info);
-  int GetBufferLayout(const AllocatedBufferInfo &buf_info, uint32_t stride[4],
-                               uint32_t offset[4], uint32_t *num_planes);
+                             AllocatedBufferInfo *allocated_buffer_info);
+  int GetBufferLayout(const AllocatedBufferInfo &buf_info, uint32_t stride[4], uint32_t offset[4],
+                      uint32_t *num_planes);
   int SetBufferInfo(LayerBufferFormat format, int *target, uint64_t *flags);
   int MapBuffer(const native_handle_t *handle, shared_ptr<Fence> acquire_fence, void **base_ptr);
   int UnmapBuffer(const native_handle_t *handle, int *release_fence);
@@ -87,13 +95,16 @@ class HWCBufferAllocator : public BufferAllocator {
   int GetBufferType(void *buf, uint32_t &buffer_type);
   int GetBufferGeometry(void *buf, int32_t &slice_width, int32_t &slice_height);
   int GetCustomContentMetadata(void *buf, CustomContentMetadata *dest);
+  int GetMetadataValue(void *buf, SnapMetadataType type, void *dest, size_t dest_size);
+  int ImportBufferHandle(native_handle_t **handle, bool is_aidl_duped);
+  void ReleaseBufferHandle(const native_handle_t *handle);
 
  private:
   int GetGrallocInstance();
   void SetBufferAccessControlInfo(std::bitset<kBufferPermMax> perm, BufferPermission *buf_perm);
-  android::sp<IMapper> mapper_;
-  android::sp<IAllocator> allocator_;
-  android::sp<IQtiMapperExtensions_v1_3> mapper_ext_;
+  AIMapper *mapper_;
+  std::shared_ptr<IAllocator> allocator_;
+  gralloc::GrallocSnapHelper *snap_helper_ = nullptr;
 };
 
 }  // namespace sdm

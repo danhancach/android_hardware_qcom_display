@@ -27,7 +27,8 @@
 * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
-/* Changes from Qualcomm Innovation Center are provided under the following license:
+/*
+ * Changes from Qualcomm Innovation Center are provided under the following license:
  *
  * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause-Clear
@@ -347,8 +348,9 @@ HWDeviceDRM::Registry::Registry(BufferAllocator *buffer_allocator) :
   }
 }
 
-void HWDeviceDRM::Registry::Register(HWLayersInfo *hw_layers_info) {
+int HWDeviceDRM::Registry::Register(HWLayersInfo *hw_layers_info) {
   uint32_t hw_layer_count = UINT32(hw_layers_info->hw_layers.size());
+  int err = 0;
 
   for (uint32_t i = 0; i < hw_layer_count; i++) {
     Layer &layer = hw_layers_info->hw_layers.at(i);
@@ -362,12 +364,12 @@ void HWDeviceDRM::Registry::Register(HWLayersInfo *hw_layers_info) {
       fbid_cache_limit_ = OFFLINE_ROTATOR_FBID_LIMIT;
     }
 
-    if (input_buffer.flags.interlace) {
-      input_buffer.width *= 2;
-      input_buffer.height /= 2;
+    int ret = MapBufferToFbId(&layer, input_buffer);
+    if (!err) {
+      err = ret;
     }
-    MapBufferToFbId(&layer, input_buffer);
   }
+  return err;
 }
 
 int HWDeviceDRM::Registry::CreateFbId(const LayerBuffer &buffer, uint32_t *fb_id) {
@@ -389,9 +391,16 @@ int HWDeviceDRM::Registry::CreateFbId(const LayerBuffer &buffer, uint32_t *fb_id
   buf_info.usage = buffer.usage;
   GetDRMFormat(buf_info.format, &layout.drm_format, &layout.drm_format_modifier);
   buffer_allocator_->GetBufferLayout(buf_info, layout.stride, layout.offset, &layout.num_planes);
+  if (buffer.flags.interlace) {
+    buf_info.aligned_width = layout.width = buffer.width * 2;
+    buf_info.aligned_height = layout.height = buffer.height / 2;
+    // Giu offset theo kich thuoc that, chi tinh lai stride cho interlace
+    uint32_t dummy_offset[4] = {0};
+    buffer_allocator_->GetBufferLayout(buf_info, layout.stride, dummy_offset, &layout.num_planes);
+  }
   ret = master->CreateFbId(layout, fb_id);
   if (ret < 0) {
-    DLOGE("CreateFbId failed. width %d, height %d, format: %s, usage %d, stride %u, "
+    DLOGE("CreateFbId failed. width %d, height %d, format: %s, usage %lu, stride %u, "
           "unaligned_width %d, unaligned_height %d, error %d", layout.width, layout.height,
           GetFormatString(buf_info.format), buf_info.usage, layout.stride[0],
           buffer.unaligned_width, buffer.unaligned_height, errno);
@@ -400,9 +409,9 @@ int HWDeviceDRM::Registry::CreateFbId(const LayerBuffer &buffer, uint32_t *fb_id
   return ret;
 }
 
-void HWDeviceDRM::Registry::MapBufferToFbId(Layer* layer, const LayerBuffer &buffer) {
+int HWDeviceDRM::Registry::MapBufferToFbId(Layer* layer, const LayerBuffer &buffer) {
   if (buffer.planes[0].fd < 0) {
-    return;
+    return 0;
   }
 
   uint64_t handle_id = buffer.handle_id;
@@ -418,7 +427,7 @@ void HWDeviceDRM::Registry::MapBufferToFbId(Layer* layer, const LayerBuffer &buf
         if (fb_obj->IsEqual(buffer.format, buffer.width, buffer.height)) {
           layer->buffer_map->buffer_map[handle_id] = output_buffer_map_[handle_id];
           // Found fb_id for given handle_id key
-          return;
+          return 0;
         }
       }
     }
@@ -427,7 +436,7 @@ void HWDeviceDRM::Registry::MapBufferToFbId(Layer* layer, const LayerBuffer &buf
       FrameBufferObject *fb_obj = static_cast<FrameBufferObject*>(it->second.get());
       if (fb_obj->IsEqual(buffer.format, buffer.width, buffer.height)) {
         // Found fb_id for given handle_id key
-        return;
+        return 0;
       } else {
         // Erase from fb_id map if format or size have been modified
         layer->buffer_map->buffer_map.erase(it);
@@ -441,14 +450,16 @@ void HWDeviceDRM::Registry::MapBufferToFbId(Layer* layer, const LayerBuffer &buf
   }
 
   uint32_t fb_id = 0;
-  if (CreateFbId(buffer, &fb_id) >= 0) {
-    // Create and cache the fb_id in map
-    layer->buffer_map->buffer_map[handle_id] = std::make_shared<FrameBufferObject>(fb_id,
-        buffer.format, buffer.width, buffer.height);
+  if (CreateFbId(buffer, &fb_id) < 0) {
+    return -EINVAL;
   }
+  // Create and cache the fb_id in map
+  layer->buffer_map->buffer_map[handle_id] = std::make_shared<FrameBufferObject>(fb_id,
+      buffer.format, buffer.width, buffer.height);
+  return 0;
 }
 
-void HWDeviceDRM::Registry::MapOutputBufferToFbId(std::shared_ptr<LayerBuffer> output_buffer) {
+void HWDeviceDRM::Registry::MapOutputBufferToFbId(LayerBuffer *output_buffer) {
   if (output_buffer->planes[0].fd < 0) {
     return;
   }
@@ -594,6 +605,10 @@ DisplayError HWDeviceDRM::Init() {
     force_tonemapping_ = (value == 1);
     DLOGI("force_tonemapping_ %d", force_tonemapping_);
   }
+
+  value = 0;
+  Debug::GetProperty(ENABLE_BRIGHTNESS_DRM_PROP, &value);
+  enable_brightness_drm_prop_ = (value == 1);
 
   return kErrorNone;
 }
@@ -1182,6 +1197,12 @@ DisplayError HWDeviceDRM::PowerOn(const HWQosData &qos_data, SyncPoints *sync_po
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_POWER_MODE, token_.conn_id, DRMPowerMode::ON);
   drm_atomic_intf_->Perform(DRMOps::CRTC_GET_RELEASE_FENCE, token_.crtc_id, &release_fence_fd);
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_GET_RETIRE_FENCE, token_.conn_id, &retire_fence_fd);
+  if (enable_brightness_drm_prop_ && cached_brightness_level_ != -1) {
+    drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_BRIGHTNESS, token_.conn_id,
+                              cached_brightness_level_);
+    current_brightness_ = cached_brightness_level_;
+    cached_brightness_level_ = -1;
+  }
 
   // On the first boot up of the display, make the power call synchronous. This is only applicable
   // to pluggable displays. Check HWPeripheralDRM::PowerOn. For builtin first power call defered
@@ -1238,6 +1259,12 @@ DisplayError HWDeviceDRM::PowerOff(bool teardown, SyncPoints *sync_points) {
   if (!IsSeamlessTransition()) {
     drm_atomic_intf_->Perform(DRMOps::CRTC_SET_MODE, token_.crtc_id, &current_mode);
   }
+  if (enable_brightness_drm_prop_ && cached_brightness_level_ != -1) {
+    drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_BRIGHTNESS, token_.conn_id,
+                              cached_brightness_level_);
+    current_brightness_ = cached_brightness_level_;
+    cached_brightness_level_ = -1;
+  }
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_POWER_MODE, token_.conn_id, DRMPowerMode::OFF);
   drm_atomic_intf_->Perform(DRMOps::CRTC_SET_ACTIVE, token_.crtc_id, 0);
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_GET_RETIRE_FENCE, token_.conn_id, &retire_fence_fd);
@@ -1293,6 +1320,12 @@ DisplayError HWDeviceDRM::Doze(const HWQosData &qos_data, SyncPoints *sync_point
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_POWER_MODE, token_.conn_id, DRMPowerMode::DOZE);
   drm_atomic_intf_->Perform(DRMOps::CRTC_GET_RELEASE_FENCE, token_.crtc_id, &release_fence_fd);
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_GET_RETIRE_FENCE, token_.conn_id, &retire_fence_fd);
+  if (enable_brightness_drm_prop_ && cached_brightness_level_ != -1) {
+    drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_BRIGHTNESS, token_.conn_id,
+                              cached_brightness_level_);
+    current_brightness_ = cached_brightness_level_;
+    cached_brightness_level_ = -1;
+  }
 
   int ret = NullCommit(false /* synchronous */, true /* retain_planes */);
   if (ret) {
@@ -1332,6 +1365,12 @@ DisplayError HWDeviceDRM::DozeSuspend(const HWQosData &qos_data, SyncPoints *syn
                             DRMPowerMode::DOZE_SUSPEND);
   drm_atomic_intf_->Perform(DRMOps::CRTC_GET_RELEASE_FENCE, token_.crtc_id, &release_fence_fd);
   drm_atomic_intf_->Perform(DRMOps::CONNECTOR_GET_RETIRE_FENCE, token_.conn_id, &retire_fence_fd);
+  if (enable_brightness_drm_prop_ && cached_brightness_level_ != -1) {
+    drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_BRIGHTNESS, token_.conn_id,
+                              cached_brightness_level_);
+    current_brightness_ = cached_brightness_level_;
+    cached_brightness_level_ = -1;
+  }
 
   int ret = NullCommit(false /* synchronous */, true /* retain_planes */);
   if (ret) {
@@ -1480,6 +1519,13 @@ void HWDeviceDRM::SetupAtomic(Fence::ScopedRef &scoped_ref, HWLayersInfo *hw_lay
     // Used in 1 cases:
     // 1. Since driver doesnt clear the SSPP luts during the adb shell stop/start, clear once
     drm_atomic_intf_->Perform(sde_drm::DRMOps::PLANES_RESET_LUT, token_.crtc_id);
+  }
+
+  if (enable_brightness_drm_prop_ && cached_brightness_level_ != -1) {
+    drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_BRIGHTNESS, token_.conn_id,
+                              cached_brightness_level_);
+    current_brightness_ = cached_brightness_level_;
+    cached_brightness_level_ = -1;
   }
 
   for (uint32_t i = 0; i < hw_layer_count; i++) {
@@ -1864,12 +1910,15 @@ DisplayError HWDeviceDRM::Validate(HWLayersInfo *hw_layers_info) {
   DTRACE_SCOPED();
 
   DisplayError err = kErrorNone;
-  registry_.Register(hw_layers_info);
+  int ret = registry_.Register(hw_layers_info);
+  if (ret) {
+    return kErrorParameters;
+  }
 
   Fence::ScopedRef scoped_ref;
   SetupAtomic(scoped_ref, hw_layers_info, true /* validate */, nullptr, nullptr);
 
-  int ret = drm_atomic_intf_->Validate();
+  ret = drm_atomic_intf_->Validate();
   if (ret) {
     DLOGE("failed with error %d for %s", ret, device_name_);
     DumpHWLayers(hw_layers_info);
@@ -3089,7 +3138,7 @@ bool HWDeviceDRM::SetupConcurrentWriteback(const HWLayersInfo &hw_layer_info, bo
     } else {
       // Tear down the Concurrent Writeback topology.
       drm_atomic_intf_->Perform(DRMOps::CONNECTOR_SET_CRTC, cwb_config_.token.conn_id, 0);
-      DLOGI("Tear down the Concurrent Writeback topology");
+      DLOGV("Tear down the Concurrent Writeback topology");
     }
   }
 
@@ -3132,7 +3181,7 @@ DisplayError HWDeviceDRM::SetupConcurrentWritebackModes() {
 
 void HWDeviceDRM::ConfigureConcurrentWriteback(const HWLayersInfo &hw_layer_info) {
   CwbConfig *cwb_config = hw_layer_info.hw_cwb_config;
-  std::shared_ptr<LayerBuffer> output_buffer = hw_layer_info.output_buffer;
+  LayerBuffer *output_buffer = hw_layer_info.output_buffer;
   registry_.MapOutputBufferToFbId(output_buffer);
   uint32_t &vitual_conn_id = cwb_config_.token.conn_id;
 
@@ -3227,7 +3276,7 @@ DisplayError HWDeviceDRM::TeardownConcurrentWriteback(void) {
   return kErrorNone;
 }
 
-void HWDeviceDRM::PostCommitConcurrentWriteback(std::shared_ptr<LayerBuffer> output_buffer) {
+void HWDeviceDRM::PostCommitConcurrentWriteback(LayerBuffer *output_buffer) {
   if (hw_resource_.has_concurrent_writeback && output_buffer) {
     return;
   }

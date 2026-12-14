@@ -225,31 +225,10 @@ class CoreInterface {
 
     @sa DestroyNullDisplay
   */
-  virtual DisplayError CreateNullDisplay(DisplayInterface **interface) = 0;
-
-  /*! @brief Method to destroy a display device.
-
-    @details Client shall use this method to destroy each of the created display device objects.
-
-    @param[in] interface \link DisplayInterface \endlink
-
-    @return \link DisplayError \endlink
-
-    @sa CreateDisplay
-  */
   virtual DisplayError DestroyDisplay(DisplayInterface *interface) = 0;
 
-  /*! @brief Method to destroy a null display device.
-
-    @details Client shall use this method to destroy null display device objects.
-
-    @param[in] interface \link DisplayInterface \endlink
-
-    @return \link DisplayError \endlink
-
-    @sa CreateNullDisplay
-  */
-  virtual DisplayError DestroyNullDisplay(DisplayInterface *interface) = 0;
+  // Ho tro API RequestVirtualDisplayId cho Composer3 AIDL
+  virtual DisplayError RequestVirtualDisplayId(int32_t *vdisp_id) = 0;
 
 #ifdef PROFILE_COVERAGE_DATA
   /*! @brief Method to destroy a display device.

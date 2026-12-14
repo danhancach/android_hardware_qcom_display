@@ -1340,6 +1340,9 @@ class DisplayInterface {
   */
   virtual DisplayError SetDemuraState(int state) = 0;
 
+  // Ho tro API SetDemuraConfig cho Composer3 AIDL
+  virtual DisplayError SetDemuraConfig(int demura_idx) = 0;
+
   /*! @brief Method to get the number of destination scalers available to the display.
 
    @param[out] scaler_count : number of destination scaler blocks

@@ -17,28 +17,33 @@
  * limitations under the License.
  */
 
-#ifndef __QTICOMPOSERHANDLEIMPORTER_H__
-#define __QTICOMPOSERHANDLEIMPORTER_H__
+/*
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2022, 2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
 
-#include <android/hardware/graphics/mapper/4.0/IMapper.h>
+#ifndef __AIDLCOMPOSERHANDLEIMPORTER_H__
+#define __AIDLCOMPOSERHANDLEIMPORTER_H__
+
+#include <android/hardware/graphics/mapper/IMapper.h>
 #include <utils/Mutex.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <map>
 
+namespace aidl {
 namespace vendor {
 namespace qti {
 namespace hardware {
 namespace display {
-namespace composer {
-namespace V3_1 {
+namespace composer3 {
 
 #define MAX_INO_VALS 100
 
 using ::android::Mutex;
-using ::android::sp;
-using ::android::hardware::hidl_handle;
-using ::android::hardware::graphics::mapper::V4_0::IMapper;
 
 class ComposerHandleImporter {
  public:
@@ -47,7 +52,7 @@ class ComposerHandleImporter {
   // In IComposer, any buffer_handle_t is owned by the caller and we need to
   // make a clone for hwcomposer2.  We also need to translate empty handle
   // to nullptr.  This function does that, in-place.
-  bool importBuffer(buffer_handle_t& handle);
+  bool importBuffer(buffer_handle_t &handle);
   void freeBuffer(buffer_handle_t handle);
   void initialize();
   void cleanup();
@@ -59,14 +64,14 @@ class ComposerHandleImporter {
   bool mInitialized = false;
   bool enable_memory_mapping_ = false;
   std::map<uint64_t, std::vector<uint32_t>> ino_fds_map_;
-  sp<IMapper> mMapper;
+  AIMapper *mMapper;
 };
 
-}  // namespace V3_1
-}  // namespace composer
+}  // namespace composer3
 }  // namespace display
 }  // namespace hardware
 }  // namespace qti
 }  // namespace vendor
+}  // namespace aidl
 
-#endif  // __QTICOMPOSERHANDLEIMPORTER_H__
+#endif  // __AIDLCOMPOSERHANDLEIMPORTER_H__

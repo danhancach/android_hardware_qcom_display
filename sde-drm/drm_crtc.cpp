@@ -409,8 +409,8 @@ void DRMCrtc::ParseCapabilities(uint64_t blob_id) {
   memcpy (fmt_str, blob->data, blob->length);
   fmt_str[blob->length] = '\0';
   stringstream stream(fmt_str);
-  DRM_LOGI("stream str %s len %zu blob str %s len %d", stream.str().c_str(), stream.str().length(),
-           static_cast<const char *>(blob->data), blob->length);
+  DRM_LOGI("stream str %s len %zu blob str %p len %d", stream.str().c_str(), stream.str().length(),
+           blob->data, blob->length);
   string line = {};
   string max_blendstages = "max_blendstages=";
   string qseed_type = "qseed_type=";
@@ -597,7 +597,9 @@ void DRMCrtc::ParseCapabilities(uint64_t blob_id) {
         crtc_info_.ddr_version = DDRVersion::kDDRVersion4;
       } else if(string(line, ddr_version.length()) == "DDR5") {
         crtc_info_.ddr_version = DDRVersion::kDDRVersion5;
-        }
+      } else if(string(line, ddr_version.length()) == "DDR5X") {
+        crtc_info_.ddr_version = DDRVersion::kDDRVersion5x;
+      }
     }
   }
   drmModeFreePropertyBlob(blob);

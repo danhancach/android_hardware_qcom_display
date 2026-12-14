@@ -30,7 +30,7 @@
 /*
  * Changes from Qualcomm Innovation Center are provided under the following license:
  *
- * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
@@ -68,17 +68,20 @@ class HWCDisplayVirtualGPU : public HWCDisplayVirtual,
                              public SyncTask<ColorConvertTaskCode>::TaskHandler {
  public:
   HWCDisplayVirtualGPU(CoreInterface *core_intf, HWCBufferAllocator *buffer_allocator,
-                       HWCCallbacks *callbacks, hwc2_display_t id, int32_t sdm_id,
-                       uint32_t width, uint32_t height, float min_lum, float max_lum);
+                       HWCCallbacks *callbacks, Display id, int32_t sdm_id, uint32_t width,
+                       uint32_t height, float min_lum, float max_lum);
   virtual int Init();
   virtual int Deinit();
-  virtual HWC2::Error Validate(uint32_t *out_num_types, uint32_t *out_num_requests);
-  virtual HWC2::Error Present(shared_ptr<Fence> *out_retire_fence);
-  virtual HWC2::Error SetOutputBuffer(buffer_handle_t buf, shared_ptr<Fence> release_fence);
-  virtual HWC2::Error CommitOrPrepare(bool validate_only, shared_ptr<Fence> *out_retire_fence,
-                                      uint32_t *out_num_types,
-                                      uint32_t *out_num_requests, bool *needs_commit);
+  virtual HWC3::Error Validate(uint32_t *out_num_types, uint32_t *out_num_requests);
+  virtual HWC3::Error Present(shared_ptr<Fence> *out_retire_fence);
+  virtual HWC3::Error SetOutputBuffer(buffer_handle_t buf, shared_ptr<Fence> release_fence);
+  virtual HWC3::Error CommitOrPrepare(bool validate_only, shared_ptr<Fence> *out_retire_fence,
+                                      uint32_t *out_num_types, uint32_t *out_num_requests,
+                                      bool *needs_commit);
   virtual bool FreezeScreen();
+  virtual HWC3::Error SetColorTransform(const float *matrix, android_color_transform_t hint) {
+    return HWC3::Error::None;
+  }
 
  private:
   // SyncTask methods.

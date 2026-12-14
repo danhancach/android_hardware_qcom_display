@@ -395,11 +395,6 @@ uint32_t ResourceDefault::GetMixerCount() {
 void ResourceDefault::HandleTUITransition(Handle display_ctx, bool tui_active) {
 }
 
-DisplayError ResourceDefault::SetBlendSpace(Handle display_ctx,
-                                            const PrimariesTransfer &blend_space) {
-  return kErrorNone;
-}
-
 DisplayError ResourceDefault::PostCommit(Handle display_ctx, DispLayerStack *disp_layer_stack) {
   DisplayResourceContext *display_resource_ctx =
                           reinterpret_cast<DisplayResourceContext *>(display_ctx);

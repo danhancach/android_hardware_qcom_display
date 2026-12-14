@@ -370,7 +370,9 @@ void HWInfoDRM::GetSystemInfo(HWResourceInfo *hw_resource) {
 
   if (info.ddr_version == sde_drm::DDRVersion::kDDRVersion4) {
     hw_resource->ddr_version = kDDRVersion4;
-  } else if (info.ddr_version == sde_drm::DDRVersion::kDDRVersion5) {
+  } else if (info.ddr_version == sde_drm::DDRVersion::kDDRVersion5 ||
+             info.ddr_version == sde_drm::DDRVersion::kDDRVersion5x) {
+    // Giu nguyen enum kDDRVersion5 chia se ABI voi sdm/include/private/hw_info_types.h
     hw_resource->ddr_version = kDDRVersion5;
   }
 

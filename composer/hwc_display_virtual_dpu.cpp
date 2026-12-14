@@ -27,9 +27,10 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-/* Changes from Qualcomm Innovation Center are provided under the following license:
+/*
+ * Changes from Qualcomm Innovation Center are provided under the following license:
  *
- * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
@@ -39,13 +40,14 @@
 
 namespace sdm {
 
-HWCDisplayVirtualDPU::HWCDisplayVirtualDPU(CoreInterface *core_intf, HWCBufferAllocator
-                                           *buffer_allocator, HWCCallbacks *callbacks,
-                                           hwc2_display_t id, int32_t sdm_id, uint32_t width,
-                                           uint32_t height, float min_lum, float max_lum)
-  : HWCDisplayVirtual(core_intf, buffer_allocator, callbacks, id, sdm_id, width, height),
-    min_lum_(min_lum), max_lum_(max_lum) {
-}
+HWCDisplayVirtualDPU::HWCDisplayVirtualDPU(CoreInterface *core_intf,
+                                           HWCBufferAllocator *buffer_allocator,
+                                           HWCCallbacks *callbacks, Display id, int32_t sdm_id,
+                                           uint32_t width, uint32_t height, float min_lum,
+                                           float max_lum)
+    : HWCDisplayVirtual(core_intf, buffer_allocator, callbacks, id, sdm_id, width, height),
+      min_lum_(min_lum),
+      max_lum_(max_lum) {}
 
 int HWCDisplayVirtualDPU::Init() {
   int status = HWCDisplay::Init();
@@ -64,7 +66,7 @@ int HWCDisplayVirtualDPU::Init() {
     return status;
   }
 
-  status = INT32(SetPowerMode(HWC2::PowerMode::On, false /* teardown */));
+  status = INT32(SetPowerMode(PowerMode::ON, false /* teardown */));
   if (status) {
     DLOGW("Failed to set power mode on virtual display");
     return status;
@@ -94,10 +96,10 @@ int HWCDisplayVirtualDPU::SetConfig(uint32_t width, uint32_t height) {
   return 0;
 }
 
-HWC2::Error HWCDisplayVirtualDPU::SetOutputBuffer(buffer_handle_t buf,
+HWC3::Error HWCDisplayVirtualDPU::SetOutputBuffer(buffer_handle_t buf,
                                                   shared_ptr<Fence> release_fence) {
-  HWC2::Error error = HWCDisplayVirtual::SetOutputBuffer(buf, release_fence);
-  if (error != HWC2::Error::None) {
+  HWC3::Error error = HWCDisplayVirtual::SetOutputBuffer(buf, release_fence);
+  if (error != HWC3::Error::None) {
     return error;
   }
 
@@ -113,37 +115,36 @@ HWC2::Error HWCDisplayVirtualDPU::SetOutputBuffer(buffer_handle_t buf,
 
     GetMixerResolution(&active_width, &active_height);
     buffer_allocator_->GetCustomWidthAndHeight(output_handle, &new_width, &new_height);
-    buffer_allocator_->GetAlignedWidthAndHeight(INT(new_width), INT(new_height),
-                                                output_handle_format, 0, &new_aligned_w,
-                                                &new_aligned_h);
+    buffer_allocator_->GetAlignedWidthAndHeight(
+        INT(new_width), INT(new_height), output_handle_format, 0, &new_aligned_w, &new_aligned_h);
     buffer_allocator_->GetAlignedWidthAndHeight(INT(active_width), INT(active_height),
                                                 output_handle_format, 0, &active_aligned_w,
                                                 &active_aligned_h);
-    if (new_aligned_w != active_aligned_w  || new_aligned_h != active_aligned_h) {
+    if (new_aligned_w != active_aligned_w || new_aligned_h != active_aligned_h) {
       int status = SetConfig(UINT32(new_width), UINT32(new_height));
       if (status) {
         DLOGE("SetConfig failed custom WxH %dx%d", new_width, new_height);
-        return HWC2::Error::BadParameter;
+        return HWC3::Error::BadParameter;
       }
     }
 
-    output_buffer_->width = UINT32(new_aligned_w);
-    output_buffer_->height = UINT32(new_aligned_h);
-    output_buffer_->unaligned_width = UINT32(new_width);
-    output_buffer_->unaligned_height = UINT32(new_height);
+    output_buffer_.width = UINT32(new_aligned_w);
+    output_buffer_.height = UINT32(new_aligned_h);
+    output_buffer_.unaligned_width = UINT32(new_width);
+    output_buffer_.unaligned_height = UINT32(new_height);
   }
 
-  return HWC2::Error::None;
+  return HWC3::Error::None;
 }
 
-HWC2::Error HWCDisplayVirtualDPU::PreValidateDisplay(bool *exit_validate) {
+HWC3::Error HWCDisplayVirtualDPU::PreValidateDisplay(bool *exit_validate) {
   // Draw method gets set as part of first commit.
   SetDrawMethod();
 
   if (NeedsGPUBypass()) {
     MarkLayersForGPUBypass();
     *exit_validate = true;
-    return HWC2::Error::None;
+    return HWC3::Error::None;
   }
 
   BuildLayerStack();
@@ -154,9 +155,9 @@ HWC2::Error HWCDisplayVirtualDPU::PreValidateDisplay(bool *exit_validate) {
     layer->flags.updating = true;
   }
 
-  layer_stack_.output_buffer = output_buffer_;
+  layer_stack_.output_buffer = &output_buffer_;
   // If Output buffer of Virtual Display is not secure, set SKIP flag on the secure layers.
-  if (!output_buffer_->flags.secure && layer_stack_.flags.secure_present) {
+  if (!output_buffer_.flags.secure && layer_stack_.flags.secure_present) {
     for (auto hwc_layer : layer_set_) {
       Layer *layer = hwc_layer->GetSDMLayer();
       if (layer->input_buffer.flags.secure) {
@@ -166,12 +167,16 @@ HWC2::Error HWCDisplayVirtualDPU::PreValidateDisplay(bool *exit_validate) {
     }
   }
 
+  if (force_gpu_comp_ && !layer_stack_.flags.secure_present) {
+    MarkLayersForClientComposition();
+  }
+
   *exit_validate = false;
 
-  return HWC2::Error::None;
+  return HWC3::Error::None;
 }
 
-HWC2::Error HWCDisplayVirtualDPU::Validate(uint32_t *out_num_types, uint32_t *out_num_requests) {
+HWC3::Error HWCDisplayVirtualDPU::Validate(uint32_t *out_num_types, uint32_t *out_num_requests) {
   bool exit_validate = false;
   auto status = PreValidateDisplay(&exit_validate);
   if (exit_validate) {
@@ -181,21 +186,21 @@ HWC2::Error HWCDisplayVirtualDPU::Validate(uint32_t *out_num_types, uint32_t *ou
   return PrepareLayerStack(out_num_types, out_num_requests);
 }
 
-HWC2::Error HWCDisplayVirtualDPU::Present(shared_ptr<Fence> *out_retire_fence) {
-  auto status = HWC2::Error::None;
+HWC3::Error HWCDisplayVirtualDPU::Present(shared_ptr<Fence> *out_retire_fence) {
+  auto status = HWC3::Error::None;
 
-  if (!output_buffer_->buffer_id) {
-    return HWC2::Error::NoResources;
+  if (!output_buffer_.buffer_id) {
+    return HWC3::Error::NoResources;
   }
 
   if (NeedsGPUBypass()) {
-    return HWC2::Error::None;
+    return HWC3::Error::None;
   }
 
-  layer_stack_.output_buffer = output_buffer_;
+  layer_stack_.output_buffer = &output_buffer_;
 
   status = HWCDisplay::CommitLayerStack();
-  if (status != HWC2::Error::None) {
+  if (status != HWC3::Error::None) {
     return status;
   }
 
@@ -204,7 +209,7 @@ HWC2::Error HWCDisplayVirtualDPU::Present(shared_ptr<Fence> *out_retire_fence) {
   return status;
 }
 
-HWC2::Error HWCDisplayVirtualDPU::PostCommitLayerStack(shared_ptr<Fence> *out_retire_fence) {
+HWC3::Error HWCDisplayVirtualDPU::PostCommitLayerStack(shared_ptr<Fence> *out_retire_fence) {
   DTRACE_SCOPED();
   // Retire fence points to WB done.
   // Explicitly query for output buffer acquire fence.
@@ -217,25 +222,30 @@ HWC2::Error HWCDisplayVirtualDPU::PostCommitLayerStack(shared_ptr<Fence> *out_re
   return status;
 }
 
-HWC2::Error HWCDisplayVirtualDPU::CommitOrPrepare(bool validate_only,
+HWC3::Error HWCDisplayVirtualDPU::CommitOrPrepare(bool validate_only,
                                                   shared_ptr<Fence> *out_retire_fence,
                                                   uint32_t *out_num_types,
                                                   uint32_t *out_num_requests, bool *needs_commit) {
   DTRACE_SCOPED();
 
-  layer_stack_.output_buffer = output_buffer_;
+  layer_stack_.output_buffer = &output_buffer_;
   auto status = HWCDisplay::CommitOrPrepare(validate_only, out_retire_fence, out_num_types,
                                             out_num_requests, needs_commit);
   return status;
 }
 
-HWC2::Error HWCDisplayVirtualDPU::SetPanelLuminanceAttributes(float min_lum, float max_lum) {
+HWC3::Error HWCDisplayVirtualDPU::SetPanelLuminanceAttributes(float min_lum, float max_lum) {
   DisplayError err = display_intf_->SetPanelLuminanceAttributes(min_lum, max_lum);
   if (err != kErrorNone) {
-    return HWC2::Error::BadParameter;
+    return HWC3::Error::BadParameter;
   }
-  return HWC2::Error::None;
+  return HWC3::Error::None;
+}
+
+HWC3::Error HWCDisplayVirtualDPU::SetColorTransform(const float *matrix,
+                                                    android_color_transform_t hint) {
+  force_gpu_comp_ = (hint != HAL_COLOR_TRANSFORM_IDENTITY) ? true : false;
+  return HWC3::Error::None;
 }
 
 }  // namespace sdm
-

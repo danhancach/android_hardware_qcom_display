@@ -668,7 +668,7 @@ DisplayError HWPeripheralDRM::DozeSuspend(const HWQosData &qos_data, SyncPoints 
 DisplayError HWPeripheralDRM::SetDisplayAttributes(uint32_t index) {
   if (doze_poms_switch_done_ || pending_poms_switch_ || bit_clk_rate_) {
     DLOGW("Bailing. Pending operations: doze_poms_switch_done_=%d, pending_poms_switch_=%d,"
-     "bit_clk_rate_=%d", doze_poms_switch_done_, pending_poms_switch_, bit_clk_rate_);
+     "bit_clk_rate_=%lu", doze_poms_switch_done_, pending_poms_switch_, bit_clk_rate_);
     return kErrorDeferred;
   }
 
@@ -741,27 +741,32 @@ DisplayError HWPeripheralDRM::SetPanelBrightness(int level) {
   }
 #endif
 
+  if (!active_) {
+    return kErrorNone;
+  }
+
+  if (enable_brightness_drm_prop_) {
+    // Dat do sang qua DRM property neu duoc bat
+    cached_brightness_level_ = level;
+    return kErrorNone;
+  }
+
   char buffer[kMaxSysfsCommandLength] = {0};
 
   if (brightness_base_path_.empty()) {
     return kErrorHardware;
   }
-  if (!active_) {
-    return kErrorNone;
-  }
 
   std::string brightness_node(brightness_base_path_ + "brightness");
   int fd = Sys::open_(brightness_node.c_str(), O_RDWR);
-#ifdef TRUSTED_VM
-  if (connector_info_.backlight_type != "dcs") {
-    DLOGW("Failed to open node = %s, error = %s ", brightness_node.c_str(),
-          strerror(errno));
-    return kErrorFileDescriptor;
-  }
-#endif
   if (fd < 0) {
-    DLOGE("Failed to open node = %s, error = %s ", brightness_node.c_str(),
-          strerror(errno));
+    if (connector_info_.backlight_type != "dcs") {
+      DLOGW("Failed to open node = %s, error = %s ", brightness_node.c_str(),
+            strerror(errno));
+    } else {
+      DLOGE("Failed to open node = %s, error = %s ", brightness_node.c_str(),
+            strerror(errno));
+    }
     return kErrorFileDescriptor;
   }
 
@@ -788,22 +793,25 @@ DisplayError HWPeripheralDRM::GetPanelBrightness(int *level) {
     return kErrorParameters;
   }
 
+  if (enable_brightness_drm_prop_) {
+    *level = current_brightness_;
+    return kErrorNone;
+  }
+
   if (brightness_base_path_.empty()) {
     return kErrorHardware;
   }
 
   std::string brightness_node(brightness_base_path_ + "brightness");
   int fd = Sys::open_(brightness_node.c_str(), O_RDWR);
-#ifdef TRUSTED_VM
-  if (connector_info_.backlight_type != "dcs") {
-    DLOGW("Failed to open brightness node = %s, error = %s", brightness_node.c_str(),
-           strerror(errno));
-    return kErrorFileDescriptor;
-  }
-#endif
   if (fd < 0) {
-    DLOGE("Failed to open brightness node = %s, error = %s", brightness_node.c_str(),
-           strerror(errno));
+    if (connector_info_.backlight_type != "dcs") {
+      DLOGW("Failed to open brightness node = %s, error = %s", brightness_node.c_str(),
+             strerror(errno));
+    } else {
+      DLOGE("Failed to open brightness node = %s, error = %s", brightness_node.c_str(),
+             strerror(errno));
+    }
     return kErrorFileDescriptor;
   }
 
@@ -834,16 +842,14 @@ void HWPeripheralDRM::GetHWPanelMaxBrightness() {
 
   std::string brightness_node(brightness_base_path_ + "max_brightness");
   int fd = Sys::open_(brightness_node.c_str(), O_RDONLY);
-#ifdef TRUSTED_VM
-  if (connector_info_.backlight_type != "dcs") {
-    DLOGW("Failed to open max brightness node = %s, error = %s", brightness_node.c_str(),
-          strerror(errno));
-    return;
-  }
-#endif
   if (fd < 0) {
-    DLOGE("Failed to open max brightness node = %s, error = %s", brightness_node.c_str(),
-          strerror(errno));
+    if (connector_info_.backlight_type != "dcs") {
+      DLOGW("Failed to open max brightness node = %s, error = %s", brightness_node.c_str(),
+            strerror(errno));
+    } else {
+      DLOGE("Failed to open max brightness node = %s, error = %s", brightness_node.c_str(),
+            strerror(errno));
+    }
     return;
   }
 
