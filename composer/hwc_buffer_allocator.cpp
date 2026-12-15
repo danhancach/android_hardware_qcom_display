@@ -960,6 +960,29 @@ int HWCBufferAllocator::GetMetadataValue(void *buf, SnapMetadataType type, void 
 
   if (!buf || !dest) {
     err = -EINVAL;
+  } else if (type == SnapMetadataType::WIDTH || type == SnapMetadataType::HEIGHT) {
+    // Legacy mapper exposes unaligned dimensions only in the standard namespace.
+    if (dest_size != sizeof(uint64_t)) {
+      return -EINVAL;
+    }
+    auto handle = static_cast<buffer_handle_t>(buf);
+    auto dimension = type == SnapMetadataType::WIDTH
+                         ? GetStandardMetadata<StandardMetadataType::WIDTH>(mapper_, handle)
+                         : GetStandardMetadata<StandardMetadataType::HEIGHT>(mapper_, handle);
+    if (!dimension) {
+      return -ENOTSUP;
+    }
+    *static_cast<uint64_t *>(dest) = *dimension;
+  } else if (type == SnapMetadataType::NAME) {
+    if (dest_size != sizeof(std::string)) {
+      return -EINVAL;
+    }
+    auto name = GetStandardMetadata<StandardMetadataType::NAME>(mapper_,
+                                                               static_cast<buffer_handle_t>(buf));
+    if (!name) {
+      return -ENOTSUP;
+    }
+    *static_cast<std::string *>(dest) = *name;
   } else {
     bool metadata_set = true;
     AIMapper_Error error = AIMAPPER_ERROR_NONE;

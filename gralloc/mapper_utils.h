@@ -152,10 +152,8 @@ static AIMapper_Error GetVendorMetadata(AIMapper *_Nonnull mapper_,
       STABLEMAPPER(mapper_).getMetadata(buf_hnd, VENDOR_QTI_METADATA(type), dest, dest_size);
 
   if (size_required < 0) {
-    ALOGW_IF(-AIMAPPER_ERROR_UNSUPPORTED != size_required,
-             "%s: Unexpected error %d from valid getMetadata (%ld) call", __FUNCTION__,
-             -size_required, static_cast<int64_t>(type));
-    ALOGW("Failed to get Metadata - IS_CACHED");
+    ALOGW("%s: getMetadata type=%" PRId64 " failed with error %d", __FUNCTION__,
+          static_cast<int64_t>(type), -size_required);
     return static_cast<AIMapper_Error>(-size_required);
   }
 
