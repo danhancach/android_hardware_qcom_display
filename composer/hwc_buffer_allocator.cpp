@@ -866,6 +866,13 @@ int HWCBufferAllocator::GetBufferLayout(const AllocatedBufferInfo &buf_info, uin
       offset[i] = static_cast<uint32_t>(plane_layout_info[i].offset);
       stride[i] = static_cast<uint32_t>(plane_layout_info[i].stride_bytes);
     }
+    if (buf_info.format == kFormatYCrCb420PlanarStride16 && *num_planes >= 3 &&
+        plane_layout_info[1].component == gralloc::PLANE_COMPONENT_Cb &&
+        plane_layout_info[2].component == gralloc::PLANE_COMPONENT_Cr) {
+      // DRM_FORMAT_YVU420 yeu cau thu tu plane [Y, Cr, Cb], trong khi GetYUVPlaneInfo tra [Y, Cb, Cr]
+      std::swap(offset[1], offset[2]);
+      std::swap(stride[1], stride[2]);
+    }
     DLOGV("%s: Number of plane - %d, custom_format - %d", __FUNCTION__, plane_count, custom_format);
   }
 
