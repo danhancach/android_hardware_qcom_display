@@ -121,6 +121,8 @@ Error QtiMapper5::getTransportSize(buffer_handle_t _Nonnull bufferHandle,
 
 Error QtiMapper5::lock(buffer_handle_t _Nonnull bufferHandle, uint64_t cpuUsage, ARect region,
                        int acquireFenceRawFd, void *_Nullable *_Nonnull outData) {
+  // Giu quyen so huu acquireFence de luon dong khi loi som, chi chuyen giao khi goi SnapAlloc
+  unique_fd acquireFence(acquireFenceRawFd);
   VALIDATE_DRIVER_AND_BUFFER_HANDLE(bufferHandle)
   if (cpuUsage == 0) {
     ALOGE("Failed to lock. Bad cpu usage: %" PRIu64 ".", cpuUsage);
@@ -131,7 +133,7 @@ Error QtiMapper5::lock(buffer_handle_t _Nonnull bufferHandle, uint64_t cpuUsage,
   CropRectangle_t gr_access_region = {
       .left = region.left, .top = region.top, .right = region.right, .bottom = region.bottom};
   int ret_val = snap_helper_->Lock(const_cast<native_handle_t *>(bufferHandle), cpuUsage,
-                                   gr_access_region, acquireFenceRawFd, &snap_base);
+                                   gr_access_region, acquireFence.release(), &snap_base);
 
   if (ret_val != 0) {
     ALOGE("Snap failed to lock buffer");
@@ -612,10 +614,9 @@ Error QtiMapper5Legacy::getTransportSize(buffer_handle_t _Nonnull bufferHandle,
 
 Error QtiMapper5Legacy::lock(buffer_handle_t _Nonnull bufferHandle, uint64_t cpuUsage, ARect region,
                              int acquireFenceRawFd, void *_Nullable *_Nonnull outData) {
-  // We take ownership of the FD in all cases, even for errors
-  if (acquireFenceRawFd > 0) {
-    WaitFenceFd(acquireFenceRawFd);
-  }
+  // Giu quyen so huu acquireFence va luon dong FD sau khi doi xong hoac khi loi
+  unique_fd acquireFence(acquireFenceRawFd);
+  WaitFenceFd(acquireFence.get());
   VALIDATE_DRIVER_AND_BUFFER_HANDLE(bufferHandle)
   if (cpuUsage == 0) {
     ALOGE("Failed to lock. Bad cpu usage: %" PRIu64 ".", cpuUsage);
