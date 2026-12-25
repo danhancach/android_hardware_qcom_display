@@ -355,6 +355,7 @@ subdirs = [
     "liblight",
     "composer",
     "gralloc",
+    "snapalloc",
     "gpu_tonemapper",
     "hdmi_cec",
     "sde-drm",

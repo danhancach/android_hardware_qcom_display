@@ -99,6 +99,26 @@ static void *SnapAddressToPointer(SnapAddress &addr) {
   return reinterpret_cast<void *>(addr.addressPointer);
 }
 
+// Middleware camera Sony doc base tu handle da import sau khi lock().
+// SnapAlloc map ban sao rieng, nen chep dia chi base (offset 0x58) ve handle cua client.
+static void MirrorLockedBaseToClientHandle(native_handle_t *client, const SnapHandle *snap,
+                                           uint64_t base) {
+  constexpr size_t kBaseOffset = 0x58;
+  constexpr int kNumFds = 2;
+  constexpr int kMinInts = (kBaseOffset + sizeof(base) - sizeof(native_handle_t)) / sizeof(int) -
+                           kNumFds;
+  if (!base || client->numFds != kNumFds || snap->num_fds != kNumFds ||
+      client->numInts != snap->num_ints || client->numInts < kMinInts) {
+    return;
+  }
+
+  uint64_t mapped_base;
+  memcpy(&mapped_base, reinterpret_cast<const char *>(snap) + kBaseOffset, sizeof(mapped_base));
+  if (mapped_base == base) {
+    memcpy(reinterpret_cast<char *>(client) + kBaseOffset, &base, sizeof(base));
+  }
+}
+
 GrallocSnapHelper *GrallocSnapHelper::GetInstance() {
   static mutex s_lock;
   lock_guard<mutex> obj(s_lock);
@@ -367,6 +387,7 @@ int GrallocSnapHelper::Lock(native_handle_t *gr_hnd, uint64_t gr_usage,
 
     if (status == SnapError::NONE) {
       *base_addr = ret_addr.addressPointer;
+      MirrorLockedBaseToClientHandle(gr_hnd, hnd, ret_addr.addressPointer);
       return SnapError::NONE;
     } else {
       ALOGE("%s: Failed to lock via SnapAlloc. Error code: %d", __FUNCTION__, status);
@@ -2591,6 +2612,8 @@ int GrallocSnapHelper::ConvertGrallocPlaneLayoutToAndroidYCbCr(
         uint64_t sampleIncrementInBytes;
         auto type = static_cast<GrallocPlaneLayoutComponentType>(planeLayoutComponent.type.value);
         switch (type) {
+          // getYuvPlaneInfo legacy tra plane duy nhat cua buffer RAW qua truong Y.
+          case GrallocPlaneLayoutComponentType::RAW:
           case GrallocPlaneLayoutComponentType::Y: {
             outYCbCr->y = reinterpret_cast<void *>(tmpData);
             outYCbCr->ystride = planeLayout.strideInBytes;
@@ -3011,6 +3034,36 @@ SnapError GrallocSnapHelper::GetSnapFormat(int hal_format, uint64_t usage,
   return SnapError::NONE;
 }
 
+// Chuan hoa co CPU legacy (vd 0x66 tu camera Sony) ve OFTEN/RARELY cho SnapAlloc.
+static SnapUsage GetSnapCpuUsage(uint64_t usage) {
+  SnapUsage cpu_usage = SnapUsage::CPU_READ_NEVER;
+  if (usage & SnapUsage::CPU_READ_MASK) {
+    cpu_usage |= (usage & SnapUsage::CPU_READ_OFTEN) == SnapUsage::CPU_READ_OFTEN
+                     ? SnapUsage::CPU_READ_OFTEN
+                     : SnapUsage::CPU_READ_RARELY;
+  }
+  if (usage & SnapUsage::CPU_WRITE_MASK) {
+    cpu_usage |= (usage & SnapUsage::CPU_WRITE_OFTEN) == SnapUsage::CPU_WRITE_OFTEN
+                     ? SnapUsage::CPU_WRITE_OFTEN
+                     : SnapUsage::CPU_WRITE_RARELY;
+  }
+  return cpu_usage;
+}
+
+// CamX ghi du lieu linear cho format linh hoat ngay ca khi consumer yeu cau UBWC.
+static SnapUsage GetCameraOutputUsage(SnapUsage usage, int hal_format) {
+  if (!(usage & SnapUsage::CAMERA_OUTPUT) ||
+      (hal_format != HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED &&
+       hal_format != HAL_PIXEL_FORMAT_YCbCr_420_888)) {
+    return usage;
+  }
+
+  const uint64_t ubwc_flags = SnapUsage::QTI_ALLOC_UBWC | SnapUsage::QTI_PRIVATE_ALLOC_UBWC_PI |
+                              SnapUsage::QTI_ALLOC_UBWC_4R | SnapUsage::QTI_ALLOC_UBWC_L_8_TO_5 |
+                              SnapUsage::QTI_ALLOC_UBWC_L_2_TO_1;
+  return static_cast<SnapUsage>(usage & ~ubwc_flags);
+}
+
 SnapUsage GrallocSnapHelper::GetSnapUsage(uint64_t usage, int hal_format) {
   SnapUsage snap_usage = CPU_READ_NEVER;
 
@@ -3019,16 +3072,7 @@ SnapUsage GrallocSnapHelper::GetSnapUsage(uint64_t usage, int hal_format) {
     // If explicit UBWC format, do not set CPU flags
     // TODO: revisit this once explicit UBWC formats deprecated
   } else {
-    uint64_t cpu_read_usage = static_cast<uint64_t>(usage & SnapUsage::CPU_READ_MASK);
-    uint64_t cpu_write_usage = static_cast<uint64_t>(usage & SnapUsage::CPU_WRITE_MASK);
-
-    if (cpu_read_usage != 0 || cpu_write_usage != 0) {
-      for (auto entry : cpu_gralloc_to_snap_usage_) {
-        if (cpu_read_usage == entry.first || cpu_write_usage == entry.first) {
-          snap_usage |= entry.second;
-        }
-      }
-    }
+    snap_usage = GetSnapCpuUsage(usage);
   }
   for (auto entry : gralloc_to_snap_usage_) {
     // If bit is set in gralloc usage, set equivalent bit in snap usage
@@ -3037,7 +3081,7 @@ SnapUsage GrallocSnapHelper::GetSnapUsage(uint64_t usage, int hal_format) {
     }
   }
 
-  return snap_usage;
+  return GetCameraOutputUsage(snap_usage, hal_format);
 }
 
 SnapUBWCVersion GrallocSnapHelper::GetSnapUBWCVersion(UBWC_Version version) {
@@ -3442,6 +3486,7 @@ int GrallocSnapHelperLegacy::Lock(native_handle_t *gr_hnd, uint64_t gr_usage,
                                     acquire_fence, &ret_addr);
     if (status == SnapError::NONE) {
       *base_addr = ret_addr.addressPointer;
+      MirrorLockedBaseToClientHandle(gr_hnd, hnd, ret_addr.addressPointer);
       return SnapError::NONE;
     } else {
       ALOGE("%s: Failed to lock via SnapAlloc. Error code: %d", __FUNCTION__, status);
@@ -4387,24 +4432,36 @@ SnapError GrallocSnapHelperLegacy::YuvPlaneInfoHelper(SnapHandle *hnd, bool hidl
                                                       SnapDescriptor *buf_des,
                                                       bool check_metadata_set,
                                                       int32_t *mapper_return) {
-  auto error = SnapError::BAD_VALUE;
-  SnapBufferLayout snap_buffer_layout = {};
   if (gralloc_in_set != nullptr) {
     return SnapError::UNSUPPORTED;
   }
-  if (gralloc_out_get != nullptr) {
-    error = snapmapper_->GetMetadata(*hnd, SnapMetadataType::PLANE_LAYOUTS, &snap_buffer_layout);
+  if (!hnd || !gralloc_out_get) {
+    return SnapError::BAD_VALUE;
   }
+
+  SnapBufferLayout snap_buffer_layout = {};
+  auto error = snapmapper_->GetMetadata(*hnd, SnapMetadataType::PLANE_LAYOUTS, &snap_buffer_layout);
   error = CheckMetadataSet(SnapMetadataType::PLANE_LAYOUTS, error, check_metadata_set);
-  std::vector<GrallocPlaneLayout> gr_plane_layouts;
-  ConvertSnapBufferlayoutToGrallocPlaneLayout(hnd, buf_des, snap_buffer_layout, &gr_plane_layouts);
-  android_ycbcr outYCbCr[2];
-  uint64_t base_addr = 0;
-  if (hnd != nullptr) {
-    auto status = snapmapper_->GetMetadata(*hnd, SnapMetadataType::BASE_ADDRESS, &base_addr);
+  if (error != SnapError::NONE) {
+    return error;
   }
+
+  std::vector<GrallocPlaneLayout> gr_plane_layouts;
+  int status = ConvertSnapBufferlayoutToGrallocPlaneLayout(hnd, buf_des, snap_buffer_layout,
+                                                           &gr_plane_layouts);
+  if (status != SnapError::NONE) {
+    return static_cast<SnapError>(status);
+  }
+
+  uint64_t base_addr = 0;
+  error = snapmapper_->GetMetadata(*hnd, SnapMetadataType::BASE_ADDRESS, &base_addr);
+  if (error != SnapError::NONE) {
+    return error;
+  }
+
+  android_ycbcr outYCbCr[2] = {};
   ConvertGrallocPlaneLayoutToAndroidYCbCr(base_addr, gr_plane_layouts, outYCbCr);
-  qti_ycbcr layout[2];
+  qti_ycbcr layout[2] = {};
   for (int i = 0; i < 2; i++) {
     layout[i].y = outYCbCr[i].y;
     layout[i].cr = outYCbCr[i].cr;
@@ -4413,14 +4470,6 @@ SnapError GrallocSnapHelperLegacy::YuvPlaneInfoHelper(SnapHandle *hnd, bool hidl
     layout[i].cStride = static_cast<uint32_t>(outYCbCr[i].cstride);
     layout[i].chromaStep = static_cast<uint32_t>(outYCbCr[i].chroma_step);
   }
-  uint64_t yOffset = (reinterpret_cast<uint64_t>(layout[0].y) - base_addr);
-  uint64_t crOffset = (reinterpret_cast<uint64_t>(layout[0].cr) - base_addr);
-  uint64_t cbOffset = (reinterpret_cast<uint64_t>(layout[0].cb) - base_addr);
-  ALOGD_IF(enable_logs_,
-           " %s: layout: y: %" PRIu64 " , cr: %" PRIu64 " , cb: %" PRIu64
-           " , yStride: %d, cStride: %d, chromaStep: %d ",
-           __FUNCTION__, yOffset, crOffset, cbOffset, layout[0].yStride, layout[0].cStride,
-           layout[0].chromaStep);
   if (hidl_bytestream) {
     if (qtigralloc::encodeYUVPlaneInfoMetadata(
             layout, static_cast<hidl_vec<uint8_t> *>(gralloc_out_get)) != GrallocError::NONE) {
@@ -6750,6 +6799,8 @@ int GrallocSnapHelperLegacy::ConvertGrallocPlaneLayoutToAndroidYCbCr(
         uint64_t sampleIncrementInBytes;
         auto type = static_cast<GrallocPlaneLayoutComponentType>(planeLayoutComponent.type.value);
         switch (type) {
+          // getYuvPlaneInfo legacy tra plane duy nhat cua buffer RAW qua truong Y.
+          case GrallocPlaneLayoutComponentType::RAW:
           case GrallocPlaneLayoutComponentType::Y: {
             outYCbCr->y = reinterpret_cast<void *>(tmpData);
             outYCbCr->ystride = planeLayout.strideInBytes;
@@ -7177,16 +7228,7 @@ SnapUsage GrallocSnapHelperLegacy::GetSnapUsage(uint64_t usage, int hal_format) 
     // If explicit UBWC format, do not set CPU flags
     // TODO: revisit this once explicit UBWC formats deprecated
   } else {
-    uint64_t cpu_read_usage = static_cast<uint64_t>(usage & SnapUsage::CPU_READ_MASK);
-    uint64_t cpu_write_usage = static_cast<uint64_t>(usage & SnapUsage::CPU_WRITE_MASK);
-
-    if (cpu_read_usage != 0 || cpu_write_usage != 0) {
-      for (auto entry : cpu_gralloc_to_snap_usage_) {
-        if (cpu_read_usage == entry.first || cpu_write_usage == entry.first) {
-          snap_usage |= entry.second;
-        }
-      }
-    }
+    snap_usage = GetSnapCpuUsage(usage);
   }
   for (auto entry : gralloc_to_snap_usage_) {
     // If bit is set in gralloc usage, set equivalent bit in snap usage
@@ -7195,7 +7237,7 @@ SnapUsage GrallocSnapHelperLegacy::GetSnapUsage(uint64_t usage, int hal_format) 
     }
   }
 
-  return snap_usage;
+  return GetCameraOutputUsage(snap_usage, hal_format);
 }
 
 SnapUBWCVersion GrallocSnapHelperLegacy::GetSnapUBWCVersion(UBWC_Version version) {
