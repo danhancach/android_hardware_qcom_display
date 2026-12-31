@@ -529,6 +529,18 @@ int CameraConstraintProvider::BuildConstraints(BufferDescriptor desc, BufferCons
 int CameraConstraintProvider::GetConstraints(BufferDescriptor desc, BufferConstraints *out) {
 #ifdef __ANDROID__
   if (lib_ != nullptr) {
+    SnapFormatDescriptor snap_desc = {
+        .format = desc.format,
+        .modifier = static_cast<vendor_qti_hardware_display_common_PixelFormatModifier>(
+            GetPixelFormatModifier(desc))};
+    // Bo qua format khong co mapping CamX (vd. YCbCr_420_SP/VENUS, BLOB) de tranh canh bao thua
+    if (snap_to_camera_pixel_format_.find(snap_desc) == snap_to_camera_pixel_format_.end()) {
+      DLOGD_IF(enable_logs,
+               "Camera lib has no mapping for format 0x%x modifier 0x%x - skipping",
+               static_cast<unsigned int>(desc.format),
+               static_cast<unsigned int>(snap_desc.modifier));
+      return 0;
+    }
     DLOGD_IF(enable_logs, "Using camera libs for alignment calculations");
     BufferConstraints data;
     int status = 0;
